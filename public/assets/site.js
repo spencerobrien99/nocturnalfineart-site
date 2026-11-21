@@ -1,0 +1,88 @@
+(function () {
+  "use strict";
+  // Artwork filter (Available Works page)
+  var buttons = document.querySelectorAll("[data-filter]");
+  buttons.forEach(function (b) {
+    b.addEventListener("click", function () {
+      buttons.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      document.querySelectorAll("#works .card").forEach(function (c) { c.hidden = !!b.dataset.filter && c.dataset.type !== b.dataset.filter; });
+    });
+  });
+
+  // Inquiry form: Formspree JSON contract. Success only when the reply is 2xx JSON
+  // with a string "next" and no errors (as in Formspree's official client).
+  var form = document.getElementById("inquiry-form");
+  if (!form) return;
+  var status = document.getElementById("form-status");
+  var submit = form.querySelector("button[type=submit]");
+  var endpoint = form.getAttribute("data-endpoint");
+  var email = form.getAttribute("data-email");
+  var started = Date.now();
+  var EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  var params = new URLSearchParams(window.location.search);
+  var art = params.get("artwork");
+  if (art && /^NFA-\d{4}(-[AB])?$/.test(art)) {
+    var sel = form.elements.artwork;
+    for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === art) sel.selectedIndex = i;
+  }
+
+  function setStatus(kind, text, withMail) {
+    status.className = "form-status" + (kind ? " " + kind : "");
+    status.textContent = text;
+    if (withMail && email) {
+      var a = document.createElement("a");
+      a.href = "mailto:" + email + "?subject=" + encodeURIComponent("Inquiry: " + (form.elements.artwork.value || "Nocturnal Fine Art"));
+      a.textContent = " Email " + email + " instead.";
+      status.appendChild(a);
+    }
+  }
+  function fieldError(el, msg) {
+    var err = document.getElementById(el.id + "-err");
+    if (msg) { el.setAttribute("aria-invalid", "true"); if (err) { err.textContent = msg; err.hidden = false; } }
+    else { el.removeAttribute("aria-invalid"); if (err) { err.textContent = ""; err.hidden = true; } }
+  }
+  function validate() {
+    var checks = [
+      [form.elements.name, function (v) { return v.trim().length >= 2 ? "" : "Enter your name."; }],
+      [form.elements.email, function (v) { return EMAIL_RE.test(v.trim()) ? "" : "Enter a valid email address."; }],
+      [form.elements.message, function (v) { return v.trim().length >= 5 ? "" : "Tell us briefly what you would like to know."; }],
+      [form.elements.consent, function () { return form.elements.consent.checked ? "" : "Please confirm we may use these details to reply."; }]
+    ];
+    var first = null;
+    checks.forEach(function (c) { var m = c[1](c[0].value || ""); fieldError(c[0], m); if (m && !first) first = c[0]; });
+    return first;
+  }
+  form.addEventListener("submit", function (ev) {
+    ev.preventDefault();
+    var bad = validate();
+    if (bad) { setStatus("err", "Please correct the highlighted fields."); bad.focus(); return; }
+    var data = new FormData(form);
+    if (data.get("_gotcha")) { form.reset(); setStatus("ok", "Thank you. Your inquiry has been sent."); return; }
+    if (Date.now() - started < 3000) { started = 0; setStatus("err", "That was very fast. Please review and press Send inquiry again."); return; }
+    if (!endpoint) { setStatus("err", "The inquiry form is not available yet.", true); return; }
+    data.set("_subject", "NFA inquiry: " + (data.get("artwork") || "general") + " - " + data.get("inquiry_type"));
+    var ctrl = window.AbortController ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+    submit.disabled = true; form.setAttribute("aria-busy", "true"); setStatus("", "Sending...");
+    fetch(endpoint, { method: "POST", body: data, headers: { Accept: "application/json" }, signal: ctrl ? ctrl.signal : undefined })
+      .then(function (res) {
+        return res.json().catch(function () { return null; }).then(function (body) {
+          var obj = body !== null && typeof body === "object";
+          var errs = obj && (Array.isArray(body.errors) || typeof body.error === "string");
+          if (res.ok && obj && !errs && typeof body.next === "string") return;
+          var e = new Error("rejected"); e.status = res.status; e.errors = obj && Array.isArray(body.errors) ? body.errors : []; throw e;
+        });
+      })
+      .then(function () { form.reset(); setStatus("ok", "Thank you. Your inquiry has been received, and we will reply by email."); status.focus(); })
+      .catch(function (e) {
+        var msg = "Your inquiry could not be sent.", hit = null;
+        (e.errors || []).forEach(function (x) { var el = x && x.field && form.elements[x.field]; if (el && el.id) { fieldError(el, "Please check this field."); hit = hit || el; } });
+        if (e.status === 429) msg = "Too many inquiries were sent recently. Please wait a few minutes and try again.";
+        else if (hit) msg = "Please correct the highlighted fields and try again.";
+        else if (e.name === "AbortError") msg = "The request timed out. Please try again.";
+        setStatus("err", msg, true); if (hit) hit.focus();
+      })
+      .then(function () { if (timer) clearTimeout(timer); submit.disabled = false; form.removeAttribute("aria-busy"); });
+  });
+})();
