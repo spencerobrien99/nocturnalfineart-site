@@ -5,7 +5,13 @@
   buttons.forEach(function (b) {
     b.addEventListener("click", function () {
       buttons.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-      document.querySelectorAll("#works .card").forEach(function (c) { c.hidden = !!b.dataset.filter && c.dataset.type !== b.dataset.filter; });
+      var f = b.dataset.filter, shown = 0;
+      document.querySelectorAll("#works .card").forEach(function (c) {
+        c.hidden = !!f && (f === "ebay" ? c.dataset.ebay !== "1" : c.dataset.type !== f);
+        if (!c.hidden) shown++;
+      });
+      var empty = document.getElementById("works-empty");
+      if (empty) empty.hidden = shown > 0;
     });
   });
 
@@ -26,6 +32,9 @@
     var sel = form.elements.artwork;
     for (var i = 0; i < sel.options.length; i++) if (sel.options[i].value === art) sel.selectedIndex = i;
   }
+  var TYPES = {purchase: 0, question: 1, photos: 2, viewing: 3};
+  var t = params.get("type");
+  if (t && Object.prototype.hasOwnProperty.call(TYPES, t) && form.elements.inquiry_type) form.elements.inquiry_type.selectedIndex = TYPES[t];
 
   function setStatus(kind, text, withMail) {
     status.className = "form-status" + (kind ? " " + kind : "");

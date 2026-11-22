@@ -33,7 +33,7 @@ FORBIDDEN = [
     (r"(?i)listing draft|item specifics|copy-and-paste|suggested title|pre-publication|listing notes|photograph each|"
      r"decide whether|NFA inventory|auction listing|winning bid|\bproceeds\b", "internal working note"),
     (r"(?i)\bauthenticated (limited|original|print|serigraph|lithograph|edition)|(?<!No )certificate of authenticity (is )?included\b(?! unless)|"
-     r"museum collection|appraised|investment", "unsupported artwork claim"),
+     r"museum collection|appraised|investment|\brare\b|one of a kind|guaranteed authentic", "unsupported artwork claim"),
     (r"(?i)formspree\.io/f/(test|xxxx|your|<id>|placeholder)|example\.(com|org)", "placeholder endpoint or address"),
 ]
 
