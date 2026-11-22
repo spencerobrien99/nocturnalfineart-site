@@ -85,6 +85,47 @@ def resolve(page: Path, ref: str) -> bool:
     return target.exists()
 
 
+EXCLUDED_IDS = ("nfa-0008", "nfa-0025")   # held works: never published
+MONTHS = {m: i for i, m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(), 1)}
+
+
+def check_commerce(pages, require_prod: bool) -> list:
+    """eBay links and prices, excluded works, share images."""
+    import datetime as dt
+    import json as _json
+    errs = []
+    max_age = int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--max-price-age-days=")), "3"))
+    for f in pages:
+        rel = f.relative_to(ROOT).as_posix()
+        t = f.read_text(encoding="utf-8")
+        if any(x in rel.lower() for x in EXCLUDED_IDS) or re.search(r"NFA-00(08|25)\b", t):
+            errs.append(f"{rel}: excluded work NFA-0008/NFA-0025 published")
+        for m in re.finditer(r'property="og:image" content="([^"]+)"', t):
+            img = m.group(1).split("/img/", 1)[-1]
+            if not (ROOT / "img" / img).exists():
+                errs.append(f"{rel}: og:image {m.group(1)} does not exist")
+        links = re.findall(r'href="([^"]*ebay[^"]*)"', t)
+        for l in links:
+            if not re.fullmatch(r"https://www\.ebay\.com/itm/\d{9,15}", l):
+                errs.append(f"{rel}: malformed eBay link {l}")
+        if not links:
+            continue
+        pm = re.search(r'<p class="price">\$([\d,]+)\s*<span[^>]*>on eBay, as of (\d{1,2}) ([A-Z][a-z]{2}) (\d{4})', t)
+        if not pm:
+            errs.append(f"{rel}: eBay link without a dated 'on eBay, as of' price")
+            continue
+        price = float(pm.group(1).replace(",", ""))
+        for ld in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S):
+            offer = _json.loads(ld).get("offers")
+            if offer and (abs(float(offer["price"]) - price) > 0.001 or offer.get("url") not in links):
+                errs.append(f"{rel}: structured-data offer does not match the displayed eBay price/link")
+        as_of = dt.date(int(pm.group(4)), MONTHS[pm.group(3)], int(pm.group(2)))
+        age = (dt.date.today() - as_of).days
+        if require_prod and age > max_age:
+            errs.append(f"{rel}: eBay price is {age} days old (limit {max_age}); refresh from a new Seller Hub export")
+    return errs
+
+
 def main() -> int:
     require_prod = "--require-production" in sys.argv
     errors = []
@@ -135,7 +176,10 @@ def main() -> int:
                 continue
             if not resolve(f, link):
                 errors.append(f"{rel}: broken link {link}")
+    errors += check_commerce(pages, require_prod)
     if require_prod:
+        if any("NOT APPROVED FOR DEPLOYMENT" in f.read_text() for f in pages):
+            errors.append("preview marked NOT APPROVED FOR DEPLOYMENT: rebuild from a fresh export with approved_for_deployment set")
         cname = (ROOT / "CNAME").read_text().strip() if (ROOT / "CNAME").exists() else ""
         if cname != DOMAIN:
             errors.append(f"CNAME is {cname!r}, expected {DOMAIN!r}")
