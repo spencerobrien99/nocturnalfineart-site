@@ -6,14 +6,44 @@
     b.addEventListener("click", function () {
       buttons.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
       var f = b.dataset.filter, shown = 0;
-      document.querySelectorAll("#works .card").forEach(function (c) {
-        c.hidden = !!f && (f === "ebay" ? c.dataset.ebay !== "1" : c.dataset.type !== f);
-        if (!c.hidden) shown++;
-      });
-      var empty = document.getElementById("works-empty");
-      if (empty) empty.hidden = shown > 0;
+      apply();
     });
   });
+  // Search (artist, title, medium) and sort, combined with the filter buttons
+  var q = document.getElementById("works-q"), sort = document.getElementById("works-sort"), grid = document.getElementById("works");
+  function apply() {
+    var pressed = document.querySelector('[data-filter][aria-pressed="true"]');
+    var f = pressed ? pressed.dataset.filter : "", shown = 0;
+    var terms = q ? q.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
+    document.querySelectorAll("#works .card").forEach(function (c) {
+      var hay = c.dataset.search || "";
+      c.hidden = (!!f && (f === "ebay" ? c.dataset.ebay !== "1" : c.dataset.type !== f)) ||
+        !terms.every(function (t) { return hay.indexOf(t) !== -1; });
+      if (!c.hidden) shown++;
+    });
+    var empty = document.getElementById("works-empty");
+    if (empty) empty.hidden = shown > 0;
+    var count = document.getElementById("works-count");
+    if (count) count.textContent = shown + (shown === 1 ? " work" : " works");
+  }
+  function order() {
+    if (!grid || !sort) return;
+    var cards = Array.prototype.slice.call(grid.querySelectorAll(".card")), k = sort.value;
+    cards.sort(function (a, b) {
+      if (k === "artist") return (a.dataset.artist || "").localeCompare(b.dataset.artist || "");
+      if (k === "price-asc" || k === "price-desc") {
+        var pa = parseFloat(a.dataset.price), pb = parseFloat(b.dataset.price);
+        if (isNaN(pa)) pa = Infinity; if (isNaN(pb)) pb = Infinity;   // "price on request" sorts last either way
+        if (pa === pb) return (+a.dataset.order) - (+b.dataset.order);
+        if (pa === Infinity || pb === Infinity) return pa === Infinity ? 1 : -1;
+        return k === "price-asc" ? pa - pb : pb - pa;
+      }
+      return (+a.dataset.order) - (+b.dataset.order);
+    });
+    cards.forEach(function (c) { grid.appendChild(c); });
+  }
+  if (q) q.addEventListener("input", apply);
+  if (sort) sort.addEventListener("change", order);
 
   // Inquiry form: Formspree JSON contract. Success only when the reply is 2xx JSON
   // with a string "next" and no errors (as in Formspree's official client).
