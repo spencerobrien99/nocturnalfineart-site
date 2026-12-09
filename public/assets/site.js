@@ -1,23 +1,28 @@
 (function () {
   "use strict";
-  // Artwork filter (Available Works page)
+  // Controls that only work with JavaScript stay hidden without it (progressive enhancement).
+  document.querySelectorAll("[data-js-only]").forEach(function (el) { el.hidden = false; });
+  // Artwork filters (Available Works page): one pressed button per group (type, purchase)
   var buttons = document.querySelectorAll("[data-filter]");
   buttons.forEach(function (b) {
     b.addEventListener("click", function () {
-      buttons.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-      var f = b.dataset.filter, shown = 0;
+      buttons.forEach(function (x) { if (x.dataset.group === b.dataset.group) x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
       apply();
     });
   });
   // Search (artist, title, medium) and sort, combined with the filter buttons
   var q = document.getElementById("works-q"), sort = document.getElementById("works-sort"), grid = document.getElementById("works");
+  function active(group) {
+    var b = document.querySelector('[data-filter][data-group="' + group + '"][aria-pressed="true"]');
+    return b ? b.dataset.filter : "";
+  }
   function apply() {
-    var pressed = document.querySelector('[data-filter][aria-pressed="true"]');
-    var f = pressed ? pressed.dataset.filter : "", shown = 0;
+    var f = active("type"), buy = active("buy"), shown = 0;
     var terms = q ? q.value.toLowerCase().split(/\s+/).filter(Boolean) : [];
     document.querySelectorAll("#works .card").forEach(function (c) {
       var hay = c.dataset.search || "";
-      c.hidden = (!!f && (f === "ebay" ? c.dataset.ebay !== "1" : c.dataset.type !== f)) ||
+      c.hidden = (!!f && (f === "woodblock" ? c.dataset.collection !== f : c.dataset.type !== f)) ||
+        (buy === "ebay" && c.dataset.ebay !== "1") || (buy === "inquire" && c.dataset.ebay === "1") ||
         !terms.every(function (t) { return hay.indexOf(t) !== -1; });
       if (!c.hidden) shown++;
     });
@@ -44,6 +49,21 @@
   }
   if (q) q.addEventListener("input", apply);
   if (sort) sort.addEventListener("change", order);
+
+  // Artwork page (small screens): thumbnails scroll the photo strip without jumping the page;
+  // the sticky purchase bar steps aside while the main purchase buttons are on screen.
+  document.querySelectorAll(".thumbs a").forEach(function (a) {
+    a.addEventListener("click", function (ev) {
+      var target = document.getElementById(a.getAttribute("href").slice(1));
+      if (!target || !target.parentNode.scrollTo) return;
+      ev.preventDefault();
+      target.parentNode.scrollTo({ left: target.offsetLeft, behavior: "smooth" });   // .gallery is position:relative
+    });
+  });
+  var bar = document.querySelector(".buybar"), acts = document.querySelector(".art .actions");
+  if (bar && acts && window.IntersectionObserver) {
+    new IntersectionObserver(function (es) { bar.classList.toggle("is-off", es[0].isIntersecting); }).observe(acts);
+  }
 
   // Inquiry form: Formspree JSON contract. Success only when the reply is 2xx JSON
   // with a string "next" and no errors (as in Formspree's official client).
