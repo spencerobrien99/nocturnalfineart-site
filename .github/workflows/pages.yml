@@ -1,13 +1,21 @@
 name: Deploy nocturnalfineart.com to GitHub Pages
 
-# Deploys only on manual trigger. Pushing to main does not publish.
+# Two kinds of change, kept separate:
+# - ROUTINE CONTENT (inventory and prices, pushed by the NFA site-sync automation): a push to main publishes
+#   automatically when every published file it changes since the last successful deployment is content (artwork pages,
+#   images, home/collections cards, the contact artwork list, the sitemap) and the pre-publish checks pass.
+# - SOFTWARE RELEASE (anything else under public/: styles, scripts, other pages, CNAME): never automatic.
+#   It publishes only by manual Run workflow, as before.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
   pages: write
   id-token: write
+  deployments: read
 
 concurrency:
   group: pages
@@ -16,12 +24,47 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.scope.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Pre-publish checks (links, private data, security, production config)
         run: python3 tools/check_public.py --require-production
+      - id: scope
+        name: Routine content update or software release?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "Manual run: publishes everything (software release path)."; echo "publish=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          last=$(python3 -c '
+          import json, os, urllib.request
+          api = "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"]
+          h = {"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"}
+          get = lambda u: json.load(urllib.request.urlopen(urllib.request.Request(u, headers=h), timeout=30))
+          for d in get(api + "/deployments?environment=github-pages&per_page=30"):
+              if any(s["state"] == "success" for s in get(d["statuses_url"])):
+                  print(d["sha"]); break
+          ')
+          if [ -z "$last" ] || ! git cat-file -e "$last^{commit}" 2>/dev/null; then
+            echo "::warning::last successful deployment unknown: manual release required"; echo "publish=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$last" "$GITHUB_SHA" -- public)
+          other=$(printf '%s\n' "$changed" | grep -vE '^public/(artworks/.*|img/.*|index\.html|collections/index\.html|contact/index\.html|sitemap\.xml)$' | grep -v '^$' || true)
+          if [ -z "$changed" ]; then
+            echo "No published file changed since $last."; echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ -n "$other" ]; then
+            echo "::warning::software change under public/ since $last, manual release required: $(echo $other | head -c 500)"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Routine content update since $last: $(printf '%s\n' "$changed" | wc -l) file(s)."; echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
   deploy:
     needs: check
+    if: needs.check.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
